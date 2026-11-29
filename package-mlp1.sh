@@ -20,6 +20,11 @@ fi
 PPSSPP_BINARY="${PPSSPP_BINARY:-$BUILD_OUTPUT_DIR/PPSSPPSDL_MLP1}"
 PPSSPP_ASSETS_DIR="${PPSSPP_ASSETS_DIR:-$BUILD_OUTPUT_DIR/assets}"
 PPSSPP_RUNTIME_LIB_DIR="${PPSSPP_RUNTIME_LIB_DIR:-$BUILD_OUTPUT_DIR/lib}"
+# MLP1_WAYLAND_WSI=ON (Leaf on xylem): the package of build-mlp1.sh's Wayland
+# Vulkan build, whose launch.sh runs Vulkan as a Wayland client of the
+# compositor, on the system's Vulkan driver, with no direct-DRM handoff. It
+# keeps launch.sh's "#@wayland-wsi" blocks. Unset, the package is as before.
+[ "${MLP1_WAYLAND_WSI:-OFF}" = ON ] || unset MLP1_WAYLAND_WSI
 
 write_launch_script() {
     local path="$OUTPUT_DIR/launch.sh"
@@ -322,12 +327,35 @@ if [ -z "${SDL_JOYSTICK_DEVICE:-}" ] && [ -n "${JAWAKA_INPUT_VIRTUAL_EVENT:-}" ]
 fi
 
 BACKEND="${PPSSPP_BACKEND:-vulkan}"
+#@wayland-wsi
+case "$BACKEND:${PPSSPP_VULKAN_SURFACE:-wayland}" in
+    vulkan:wayland) BACKEND=vulkan-wayland ;;
+esac
+#@end
 ROTATION_MODE="${PPSSPP_ROTATION_MODE:-}"
 VULKAN_ROOT="${PPSSPP_VULKAN_ROOT:-$PLATFORM_ROOT/runtime/graphics/vulkan/rk3566-g52-g29p1}"
 ICD_PATH="$VULKAN_ROOT/share/vulkan/icd.d/rk_vk_g29.json"
 DRIVER_PATH="$VULKAN_ROOT/lib/libmali.so.1"
 
 case "$BACKEND" in
+#@wayland-wsi
+    vulkan-wayland)
+        # A Wayland client like every other program: the compositor turns the
+        # picture, and the OS has the Vulkan loader, the driver, the Wayland
+        # WSI layer and an SDL with Wayland (the SDL beside this has only
+        # KMSDRM). No direct-DRM handoff.
+        BACKEND=vulkan
+        ROTATION_MODE=compositor
+        unset VK_ICD_FILENAMES
+        if [ -n "$INHERITED_LD_LIBRARY_PATH" ]; then
+            export LD_LIBRARY_PATH="$INHERITED_LD_LIBRARY_PATH"
+        else
+            unset LD_LIBRARY_PATH
+        fi
+        export SDL_VIDEODRIVER="${PPSSPP_SDL_VIDEODRIVER:-wayland}"
+        export DISPLAY_ROTATION="${PPSSPP_DISPLAY_ROTATION:-0}"
+        ;;
+#@end
     vulkan)
         ROTATION_MODE="${ROTATION_MODE:-native}"
         if [ ! -f "$DRIVER_PATH" ] || [ ! -f "$ICD_PATH" ]; then
@@ -431,6 +459,12 @@ fi
 
 exec "$SELF_DIR/bin/PPSSPPSDL" --fullscreen "--graphics=$BACKEND" "$ROM_PATH"
 EOF
+    if [ -n "${MLP1_WAYLAND_WSI:-}" ]; then
+        sed -e '/^#@/d' "$path" >"$path.new"
+    else
+        sed -e '/^#@wayland-wsi$/,/^#@end$/d' "$path" >"$path.new"
+    fi
+    mv "$path.new" "$path"
     chmod 755 "$path"
 
     cat >"$OUTPUT_DIR/launch-gles.sh" <<'EOF'
@@ -469,6 +503,14 @@ EOF
 }
 
 write_manifest() {
+    local backends='"vulkan-display", "gles"' default_backend="vulkan-display"
+    local runtime="rk3566-g52-g29p1" rotations='"native", "rga-shim", "gles"'
+    local direct_drm='"vulkan-display"' video_driver="kmsdrm" rotation=270
+    if [ -n "${MLP1_WAYLAND_WSI:-}" ]; then
+        backends='"vulkan-wayland", "gles"' default_backend="vulkan-wayland"
+        runtime="system" rotations='"compositor", "gles"'
+        direct_drm="" video_driver="wayland" rotation=0
+    fi
     cat >"$OUTPUT_DIR/manifest.json" <<EOF
 {
   "id": "ppsspp",
@@ -485,13 +527,13 @@ write_manifest() {
   "cxxflags": "$UMRK_MLP1_PROFILE_CXXFLAGS",
   "ldflags": "$UMRK_MLP1_PROFILE_LDFLAGS",
   "patch_set": "common + mlp1/display-rotation + mlp1/command-line-backend + flip",
-  "graphics_backends": ["vulkan-display", "gles"],
-  "default_graphics_backend": "vulkan-display",
-  "vulkan_runtime": "rk3566-g52-g29p1",
-  "rotation_modes": ["native", "rga-shim", "gles"],
-  "direct_drm_required_for": ["vulkan-display"],
-  "default_sdl_video_driver": "kmsdrm",
-  "default_display_rotation": 270,
+  "graphics_backends": [$backends],
+  "default_graphics_backend": "$default_backend",
+  "vulkan_runtime": "$runtime",
+  "rotation_modes": [$rotations],
+  "direct_drm_required_for": [$direct_drm],
+  "default_sdl_video_driver": "$video_driver",
+  "default_display_rotation": $rotation,
   "fallback_sdl_video_driver": "wayland",
   "fallback_display_rotation": 0,
   "entrypoint": "launch.sh",
