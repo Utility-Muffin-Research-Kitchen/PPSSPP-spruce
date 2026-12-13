@@ -327,7 +327,11 @@ export XDG_CONFIG_HOME="$STATE_ROOT/config"
 export XDG_DATA_HOME="$STATE_ROOT/data"
 export XDG_CACHE_HOME="$STATE_ROOT/cache"
 INHERITED_LD_LIBRARY_PATH="${LD_LIBRARY_PATH:-}"
-export SDL_VIDEODRIVER="${PPSSPP_SDL_VIDEODRIVER:-kmsdrm}"
+if [ "${LEAF_DISPLAY_SERVER:-}" = wayland ]; then
+    export SDL_VIDEODRIVER="${PPSSPP_SDL_VIDEODRIVER:-wayland}"
+else
+    export SDL_VIDEODRIVER="${PPSSPP_SDL_VIDEODRIVER:-kmsdrm}"
+fi
 
 # A Jawaka launch already exports the full controller roster in player order
 # (wireless pads first, calibrated virtual Loong last) and hands the child a
@@ -339,6 +343,17 @@ export SDL_VIDEODRIVER="${PPSSPP_SDL_VIDEODRIVER:-kmsdrm}"
 if [ -z "${SDL_JOYSTICK_DEVICE:-}" ] && [ -n "${JAWAKA_INPUT_VIRTUAL_EVENT:-}" ]; then
     export SDL_JOYSTICK_DEVICE="$JAWAKA_INPUT_VIRTUAL_EVENT"
 fi
+
+# Seed SDL's GameController mapping for xylem's virtual Leaf Gamepad so D-pad
+# (hat 0), L2/R2 (buttons 6/7), and Nintendo-position face buttons (a:b1,b:b0)
+# match defaults/controls.ini instead of hitting SDLJoystick's PS3 fallback.
+LEAF_GAMEPAD_CFG="060088f3464c00000100000000010000,Leaf Gamepad,a:b1,b:b0,x:b3,y:b2,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,back:b8,start:b9,guide:b10,leftstick:b11,dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1,platform:Linux,"
+case "${SDL_GAMECONTROLLERCONFIG:-}" in
+    *060088f3464c00000100000000010000*) ;;
+    "") export SDL_GAMECONTROLLERCONFIG="$LEAF_GAMEPAD_CFG" ;;
+    *) export SDL_GAMECONTROLLERCONFIG="${SDL_GAMECONTROLLERCONFIG}
+${LEAF_GAMEPAD_CFG}" ;;
+esac
 
 BACKEND="${PPSSPP_BACKEND:-vulkan}"
 #@wayland-wsi
@@ -443,8 +458,12 @@ case "$BACKEND" in
         else
             unset LD_LIBRARY_PATH
         fi
-        export SDL_KMSDRM_REQUIRE_DRM_MASTER="${SDL_KMSDRM_REQUIRE_DRM_MASTER:-0}"
-        export DISPLAY_ROTATION="${PPSSPP_DISPLAY_ROTATION:-270}"
+        if [ "${LEAF_DISPLAY_SERVER:-}" = wayland ]; then
+            export DISPLAY_ROTATION="${PPSSPP_DISPLAY_ROTATION:-0}"
+        else
+            export SDL_KMSDRM_REQUIRE_DRM_MASTER="${SDL_KMSDRM_REQUIRE_DRM_MASTER:-0}"
+            export DISPLAY_ROTATION="${PPSSPP_DISPLAY_ROTATION:-270}"
+        fi
         ;;
     *)
         log "unsupported PPSSPP_BACKEND: $BACKEND"

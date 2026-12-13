@@ -38,7 +38,7 @@ fi
 
 SRC_DIR="$WORKDIR/src/ppsspp-$PPSSPP_VERSION"
 BUILD_DIR="$WORKDIR/cmake/ppsspp-$PPSSPP_VERSION"
-PATCH_SET_ID="mlp1-v8-vulkan-kmsdrm-or-wayland-rotation-cli-backend-debugger-savestate-cjk-fallback-font"
+PATCH_SET_ID="mlp1-v9-vulkan-kmsdrm-or-wayland-gles-rotation-cli-backend-debugger-savestate-cjk-fallback-font"
 PATCH_MARKER="$SRC_DIR/.umrk-$PATCH_SET_ID-patches-applied"
 IMAGE_STAMP="$BUILD_DIR/.umrk-toolchain-image-id"
 
