@@ -14,12 +14,12 @@ MLP1_BUILD_PROFILE="${MLP1_BUILD_PROFILE:-perf}"
 [ "${MLP1_WAYLAND_WSI:-OFF}" = ON ] || unset MLP1_WAYLAND_WSI
 
 if [ -z "${SYSROOT:-}" ] || [ -z "${CC:-}" ] || [ -z "${CXX:-}" ]; then
-    echo "build-mlp1.sh must run inside the UMRK MLP1 toolchain environment." >&2
+    echo "build-mlp1.sh must run inside the UMRK toolchain environment." >&2
     echo "Use: make build-mlp1" >&2
     exit 1
 fi
 
-CMAKE_TOOLCHAIN_FILE="${CMAKE_TOOLCHAIN_FILE:-/opt/mlp1-toolchain/Toolchain.cmake}"
+CMAKE_TOOLCHAIN_FILE="${CMAKE_TOOLCHAIN_FILE:-${TOOLCHAIN_DIR:-/opt/xylem-toolchain}/Toolchain.cmake}"
 PKG_CONFIG_EXECUTABLE="${PKG_CONFIG_EXECUTABLE:-$(command -v pkg-config)}"
 STRIP="${STRIP:-${CROSS_COMPILE:-aarch64-buildroot-linux-gnu-}strip}"
 READELF="${READELF:-${CROSS_COMPILE:-aarch64-buildroot-linux-gnu-}readelf}"
@@ -28,8 +28,8 @@ export PKG_CONFIG_SYSROOT_DIR="$SYSROOT"
 export PKG_CONFIG_LIBDIR="$SYSROOT/usr/lib/pkgconfig:$SYSROOT/usr/share/pkgconfig"
 export PKG_CONFIG_PATH="$PKG_CONFIG_LIBDIR"
 
-if [ -f /opt/mlp1-toolchain/umrk/mlp1-build-flags.env ]; then
-    . /opt/mlp1-toolchain/umrk/mlp1-build-flags.env
+if [ -f "${TOOLCHAIN_DIR:-/opt/xylem-toolchain}/umrk/mlp1-build-flags.env" ]; then
+    . "${TOOLCHAIN_DIR:-/opt/xylem-toolchain}/umrk/mlp1-build-flags.env"
 else
     UMRK_MLP1_PROFILE_CFLAGS="-O3 -mcpu=cortex-a55 -mtune=cortex-a55 -ffunction-sections -fdata-sections -DNDEBUG"
     UMRK_MLP1_PROFILE_CXXFLAGS="-O3 -mcpu=cortex-a55 -mtune=cortex-a55 -ffunction-sections -fdata-sections -DNDEBUG"

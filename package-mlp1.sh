@@ -8,8 +8,8 @@ BUILD_OUTPUT_DIR="${BUILD_OUTPUT_DIR:-$ROOT_DIR/output/mlp1/build}"
 
 PPSSPP_VERSION="${PPSSPP_VERSION:-v1.20.4}"
 MLP1_BUILD_PROFILE="${MLP1_BUILD_PROFILE:-perf}"
-if [ -f "$ROOT_DIR/../mlp1-toolchain/flags/mlp1-build-flags.env" ]; then
-    . "$ROOT_DIR/../mlp1-toolchain/flags/mlp1-build-flags.env"
+if [ -f "$ROOT_DIR/../xylem-toolchain/flags/umrk-build-flags.env" ]; then
+    . "$ROOT_DIR/../xylem-toolchain/flags/umrk-build-flags.env"
 else
     UMRK_MLP1_TARGET_SOC="rk3566"
     UMRK_MLP1_TARGET_CPU="cortex-a55"
@@ -552,7 +552,7 @@ write_manifest() {
   "kind": "standalone-emulator",
   "source_repo": "hrydgard/ppsspp",
   "ppsspp_version": "$PPSSPP_VERSION",
-  "toolchain": "UMRK mlp1-toolchain",
+  "toolchain": "UMRK xylem-toolchain",
   "target_soc": "$UMRK_MLP1_TARGET_SOC",
   "target_cpu": "$UMRK_MLP1_TARGET_CPU",
   "build_profile": "$MLP1_BUILD_PROFILE",
@@ -623,7 +623,7 @@ main() {
 PPSSPP standalone payload for UMRK MLP1.
 
 Launch through Jawaka with a PSP .chd, .iso, .cso, or .pbp file.
-The binary is built from PPSSPP source with the UMRK MLP1 toolchain.
+The binary is built from PPSSPP source with the UMRK xylem toolchain.
 The default launch wrapper uses direct-display Vulkan with the shared MLP1 g29
 graphics runtime and native PPSSPP portrait-panel rotation. launch-gles.sh is a
 composited GLES recovery path. PPSSPP state is durable under USERDATA_PATH.
