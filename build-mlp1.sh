@@ -80,12 +80,15 @@ if [ ! -f "$PATCH_MARKER" ]; then
     touch "$PATCH_MARKER"
 fi
 
-# CMake-generated makefiles contain the absolute path to CMake in the image.
-# An unstamped build or a different image must configure from a clean directory.
+# CMake-generated makefiles contain the absolute path to CMake in the image,
+# and CMake keeps the options it was first given. An unstamped build, a
+# different image or a changed MLP1_WAYLAND_WSI must configure from a clean
+# directory.
+BUILD_STAMP="${TOOLCHAIN_IMAGE_ID:-} wayland-wsi=${MLP1_WAYLAND_WSI:-OFF}"
 if [ -f "$BUILD_DIR/CMakeCache.txt" ] && \
         { [ ! -s "$IMAGE_STAMP" ] || \
-          [ "$(cat "$IMAGE_STAMP")" != "${TOOLCHAIN_IMAGE_ID:-}" ]; }; then
-    echo "=== Toolchain image changed; resetting PPSSPP CMake cache ==="
+          [ "$(cat "$IMAGE_STAMP")" != "$BUILD_STAMP" ]; }; then
+    echo "=== Toolchain image or options changed; resetting PPSSPP CMake cache ==="
     rm -rf "$BUILD_DIR"
 fi
 
@@ -125,7 +128,7 @@ if [ "${FORCE_CONFIGURE:-0}" = "1" ] || [ ! -f "$BUILD_DIR/CMakeCache.txt" ]; th
             sed -i 's|-isystem |-I|g' "$file"
         fi
     done < <(find "$BUILD_DIR" \( -name 'flags.make' -o -name 'build.ninja' \))
-    printf '%s\n' "${TOOLCHAIN_IMAGE_ID:-}" >"$IMAGE_STAMP"
+    printf '%s\n' "$BUILD_STAMP" >"$IMAGE_STAMP"
 fi
 
 make -j"$BUILD_JOBS" PPSSPPSDL

@@ -583,6 +583,12 @@ main() {
         echo "run: make build-mlp1" >&2
         exit 1
     fi
+    # The manifest and launch.sh go by this option, so the binary has to as well
+    if [ -n "${MLP1_WAYLAND_WSI:-}" ] &&
+       ! grep -aq 'VK_KHR_wayland_surface' "$PPSSPP_BINARY"; then
+        echo "$PPSSPP_BINARY was built without MLP1_WAYLAND_WSI=ON" >&2
+        exit 1
+    fi
     if [ ! -d "$PPSSPP_ASSETS_DIR" ]; then
         echo "missing PPSSPP assets: $PPSSPP_ASSETS_DIR" >&2
         echo "run: make build-mlp1" >&2
