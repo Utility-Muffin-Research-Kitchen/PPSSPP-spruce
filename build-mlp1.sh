@@ -7,11 +7,6 @@ WORKDIR="${WORKDIR:-$ROOT_DIR/workdir/mlp1/build}"
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/output/mlp1/build}"
 BUILD_JOBS="${BUILD_JOBS:-$(nproc)}"
 MLP1_BUILD_PROFILE="${MLP1_BUILD_PROFILE:-perf}"
-# MLP1_WAYLAND_WSI=ON (Green Genes): PPSSPP's Vulkan on a Wayland window too.
-# The stock SDL headers in the sysroot have no Wayland driver, so SDL's
-# SysWM Wayland fields are declared here; at run time the system's SDL (with
-# Wayland) fills them. Unset, the build is as before.
-[ "${MLP1_WAYLAND_WSI:-OFF}" = ON ] || unset MLP1_WAYLAND_WSI
 
 if [ -z "${SYSROOT:-}" ] || [ -z "${CC:-}" ] || [ -z "${CXX:-}" ]; then
     echo "build-mlp1.sh must run inside the UMRK toolchain environment." >&2
@@ -81,14 +76,13 @@ if [ ! -f "$PATCH_MARKER" ]; then
 fi
 
 # CMake-generated makefiles contain the absolute path to CMake in the image,
-# and CMake keeps the options it was first given. An unstamped build, a
-# different image or a changed MLP1_WAYLAND_WSI must configure from a clean
-# directory.
-BUILD_STAMP="${TOOLCHAIN_IMAGE_ID:-} wayland-wsi=${MLP1_WAYLAND_WSI:-OFF}"
+# and CMake keeps the options it was first given. An unstamped build or a
+# different toolchain image must configure from a clean directory.
+BUILD_STAMP="${TOOLCHAIN_IMAGE_ID:-} wayland-wsi=ON"
 if [ -f "$BUILD_DIR/CMakeCache.txt" ] && \
         { [ ! -s "$IMAGE_STAMP" ] || \
           [ "$(cat "$IMAGE_STAMP")" != "$BUILD_STAMP" ]; }; then
-    echo "=== Toolchain image or options changed; resetting PPSSPP CMake cache ==="
+    echo "=== Toolchain image changed; resetting PPSSPP CMake cache ==="
     rm -rf "$BUILD_DIR"
 fi
 
@@ -96,12 +90,15 @@ mkdir -p "$BUILD_DIR"
 cd "$BUILD_DIR"
 
 if [ "${FORCE_CONFIGURE:-0}" = "1" ] || [ ! -f "$BUILD_DIR/CMakeCache.txt" ]; then
+    # Always build with Wayland WSI; -DSDL_VIDEO_DRIVER_WAYLAND exposes SDL's
+    # SysWM Wayland fields so PPSSPP can create a Vulkan surface on xylem's
+    # runtime SDL.
     cmake "$SRC_DIR" \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_TOOLCHAIN_FILE="$CMAKE_TOOLCHAIN_FILE" \
         -DPKG_CONFIG_EXECUTABLE="$PKG_CONFIG_EXECUTABLE" \
         -DCMAKE_C_FLAGS="$UMRK_MLP1_PROFILE_CFLAGS -fomit-frame-pointer -Wno-error" \
-        -DCMAKE_CXX_FLAGS="$UMRK_MLP1_PROFILE_CXXFLAGS -fomit-frame-pointer -Wno-error${MLP1_WAYLAND_WSI:+ -DSDL_VIDEO_DRIVER_WAYLAND}" \
+        -DCMAKE_CXX_FLAGS="$UMRK_MLP1_PROFILE_CXXFLAGS -fomit-frame-pointer -Wno-error -DSDL_VIDEO_DRIVER_WAYLAND" \
         -DCMAKE_EXE_LINKER_FLAGS="$UMRK_MLP1_PROFILE_LDFLAGS -static-libstdc++ -static-libgcc" \
         -DUSING_GLES2=ON \
         -DUSING_EGL=ON \
@@ -109,7 +106,7 @@ if [ "${FORCE_CONFIGURE:-0}" = "1" ] || [ ! -f "$BUILD_DIR/CMakeCache.txt" ]; th
         -DVULKAN=ON \
         -DUSE_VULKAN_DISPLAY_KHR=ON \
         -DUSING_X11_VULKAN=OFF \
-        -DUSE_WAYLAND_WSI="${MLP1_WAYLAND_WSI:-OFF}" \
+        -DUSE_WAYLAND_WSI=ON \
         -DBUILD_SHARED_LIBS=OFF \
         -DUSE_SYSTEM_LIBPNG=OFF \
         -DUSE_SYSTEM_FFMPEG=OFF \
@@ -134,18 +131,11 @@ fi
 make -j"$BUILD_JOBS" PPSSPPSDL
 
 rm -rf "$OUTPUT_DIR"
-mkdir -p "$OUTPUT_DIR/lib"
+mkdir -p "$OUTPUT_DIR"
 
 cp -f "$BUILD_DIR/PPSSPPSDL" "$OUTPUT_DIR/PPSSPPSDL_MLP1"
 "$STRIP" -s "$OUTPUT_DIR/PPSSPPSDL_MLP1"
 cp -R "$SRC_DIR/assets" "$OUTPUT_DIR/assets"
-
-for lib in libSDL2-2.0.so.0 libSDL2_ttf-2.0.so.0; do
-    if [ -e "$SYSROOT/usr/lib/$lib" ]; then
-        cp -Lf "$SYSROOT/usr/lib/$lib" "$OUTPUT_DIR/lib/$lib"
-        chmod 755 "$OUTPUT_DIR/lib/$lib"
-    fi
-done
 
 "$READELF" -d "$OUTPUT_DIR/PPSSPPSDL_MLP1" >"$OUTPUT_DIR/PPSSPPSDL_MLP1.readelf.txt"
 
