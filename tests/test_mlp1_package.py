@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import stat
 import subprocess
 import sys
@@ -40,6 +41,23 @@ def make_fake_assets(assets_dir: Path) -> None:
         (lang_dir / f"{stem}.ini").write_text("[MainMenu]\n", encoding="utf-8")
 
 
+def make_fake_sources(root: Path) -> dict[str, str]:
+    """Stand-ins for the licence files that package-mlp1.sh takes from the built sources."""
+    dirs = {
+        "PPSSPP_SOURCE_DIR": root / "ppsspp",
+        "SDL3_SOURCE_DIR": root / "SDL",
+        "SDL3_TTF_SOURCE_DIR": root / "SDL_ttf",
+    }
+    wanted = re.findall(
+        r"^[^|\n]+\|\$(\w+_SOURCE_DIR)/(.+)$", PACKAGE_SCRIPT.read_text(encoding="utf-8"), re.M
+    )
+    for variable, relative in wanted:
+        path = dirs[variable] / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"notice of {relative}\n", encoding="utf-8")
+    return {name: str(path) for name, path in dirs.items()}
+
+
 class Mlp1PackageTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
@@ -50,6 +68,7 @@ class Mlp1PackageTests(unittest.TestCase):
         make_stub_binary(self.binary, with_wayland_wsi=True)
         self.assets_dir = self.build_dir / "assets"
         make_fake_assets(self.assets_dir)
+        self.sources = make_fake_sources(self.root / "sources")
         self.pkg_dir = self.root / "ppsspp"
         self.rom = self.root / "game.chd"
         self.rom.write_bytes(b"fake-chd")
@@ -60,13 +79,17 @@ class Mlp1PackageTests(unittest.TestCase):
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
-    def run_package(self, binary: Path, out_dir: Path) -> subprocess.CompletedProcess[str]:
+    def run_package(
+        self, binary: Path, out_dir: Path, extra_env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess[str]:
         env = {
             "PATH": os.environ["PATH"],
             "BUILD_OUTPUT_DIR": str(self.build_dir),
             "PPSSPP_BINARY": str(binary),
             "PPSSPP_ASSETS_DIR": str(self.assets_dir),
             "OUTPUT_DIR": str(out_dir),
+            **self.sources,
+            **(extra_env or {}),
         }
         return subprocess.run(
             ["bash", str(PACKAGE_SCRIPT)],
@@ -113,6 +136,46 @@ class Mlp1PackageTests(unittest.TestCase):
         res = self.run_package(bad_bin, self.root / "bad-pkg")
         self.assertNotEqual(res.returncode, 0)
         self.assertIn("VK_KHR_wayland_surface", res.stderr)
+
+    def test_package_carries_the_notices(self) -> None:
+        licenses = self.pkg_dir / "licenses"
+        speed_patches = (licenses / "3326_cores_builds-MIT.txt").read_text(encoding="utf-8")
+        self.assertIn("Copyright (c) 2026 lcdyk0517", speed_patches)
+        self.assertIn("Permission is hereby granted, free of charge", speed_patches)
+        for name, source in (
+            ("PPSSPP-GPL-2.0.txt", "LICENSE.TXT"),
+            ("SDL3-Zlib.txt", "LICENSE.txt"),
+            ("SDL3_ttf-Zlib.txt", "LICENSE.txt"),
+            ("FFmpeg-LGPL-2.1.txt", "ext/ffmpeg/COPYING.LGPLv2.1"),
+        ):
+            self.assertEqual(
+                (licenses / name).read_text(encoding="utf-8"), f"notice of {source}\n"
+            )
+        # The files that our own notices refer to are in the package.
+        notices = (licenses / "THIRD-PARTY-NOTICES.txt").read_text(encoding="utf-8")
+        named = set(re.findall(r"[\w-]+-(?:GPL|LGPL|Apache)-[\d.]+\.txt", notices))
+        self.assertTrue(named)
+        for name in named:
+            self.assertTrue((licenses / name).is_file(), name)
+
+    def test_refuses_to_package_without_a_notice(self) -> None:
+        sources = [path for path in (self.root / "sources").rglob("*") if path.is_file()]
+        self.assertGreater(len(sources), 20)
+        for path in sources:
+            text = path.read_text(encoding="utf-8")
+            path.unlink()
+            res = self.run_package(self.binary, self.root / "no-notice")
+            self.assertNotEqual(res.returncode, 0, path)
+            self.assertIn("missing licence notice", res.stderr)
+            self.assertIn(str(path), res.stderr)
+            self.assertFalse((self.root / "no-notice").exists())
+            path.write_text(text, encoding="utf-8")
+        for variable in ("NOTICES_DIR", "SPEED_PATCH_LICENSE"):
+            res = self.run_package(
+                self.binary, self.root / "no-notice", {variable: str(self.root / "none")}
+            )
+            self.assertNotEqual(res.returncode, 0, variable)
+            self.assertIn("missing licence notice", res.stderr)
 
     def test_manifest_and_package_layout(self) -> None:
         manifest = json.loads((self.pkg_dir / "manifest.json").read_text(encoding="utf-8"))

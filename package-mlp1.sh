@@ -18,6 +18,69 @@ else
 fi
 PPSSPP_BINARY="${PPSSPP_BINARY:-$BUILD_OUTPUT_DIR/PPSSPPSDL_MLP1}"
 PPSSPP_ASSETS_DIR="${PPSSPP_ASSETS_DIR:-$BUILD_OUTPUT_DIR/assets}"
+# The sources build-mlp1.sh built from. Their licence files go in the package.
+WORKDIR="${WORKDIR:-$ROOT_DIR/workdir/mlp1/build}"
+PPSSPP_SOURCE_DIR="${PPSSPP_SOURCE_DIR:-$WORKDIR/src/ppsspp-$PPSSPP_VERSION}"
+SDL3_SOURCE_DIR="${SDL3_SOURCE_DIR:-$WORKDIR/sdl3/SDL}"
+SDL3_TTF_SOURCE_DIR="${SDL3_TTF_SOURCE_DIR:-$WORKDIR/sdl3/SDL_ttf}"
+NOTICES_DIR="${NOTICES_DIR:-$ROOT_DIR/licenses/mlp1}"
+SPEED_PATCH_LICENSE="${SPEED_PATCH_LICENSE:-$ROOT_DIR/patches/mlp1/LICENSE.3326_cores_builds}"
+
+# NAME|FILE: every notice that goes in licenses/, for all that is built into the
+# program. THIRD-PARTY-NOTICES.txt has those that are only in the source code.
+license_files() {
+    cat <<EOF
+THIRD-PARTY-NOTICES.txt|$NOTICES_DIR/THIRD-PARTY-NOTICES.txt
+fonts-OFL-1.1.txt|$NOTICES_DIR/fonts-OFL-1.1.txt
+3326_cores_builds-MIT.txt|$SPEED_PATCH_LICENSE
+PPSSPP-GPL-2.0.txt|$PPSSPP_SOURCE_DIR/LICENSE.TXT
+SDL3-Zlib.txt|$SDL3_SOURCE_DIR/LICENSE.txt
+SDL3-hidapi-BSD-3-Clause.txt|$SDL3_SOURCE_DIR/src/hidapi/LICENSE-bsd.txt
+SDL3-yuv2rgb-BSD-3-Clause.txt|$SDL3_SOURCE_DIR/src/video/yuv2rgb/LICENSE
+SDL3_ttf-Zlib.txt|$SDL3_TTF_SOURCE_DIR/LICENSE.txt
+FFmpeg-LGPL-2.1.txt|$PPSSPP_SOURCE_DIR/ext/ffmpeg/COPYING.LGPLv2.1
+FFmpeg-LICENSE.txt|$PPSSPP_SOURCE_DIR/ext/ffmpeg/LICENSE.md
+SPIRV-Cross-Apache-2.0.txt|$PPSSPP_SOURCE_DIR/ext/SPIRV-Cross/LICENSE
+aemu_postoffice-GPL-3.0.txt|$PPSSPP_SOURCE_DIR/ext/aemu_postoffice/LICENSE
+armips-MIT.txt|$PPSSPP_SOURCE_DIR/ext/armips/LICENSE.txt
+armips-filesystem-MIT.txt|$PPSSPP_SOURCE_DIR/ext/armips/ext/filesystem/LICENSE
+cityhash-MIT.txt|$PPSSPP_SOURCE_DIR/ext/cityhash/COPYING
+cpu_features-Apache-2.0.txt|$PPSSPP_SOURCE_DIR/ext/cpu_features/LICENSE
+gason-MIT.txt|$PPSSPP_SOURCE_DIR/ext/gason/LICENSE
+glslang-LICENSE.txt|$PPSSPP_SOURCE_DIR/ext/glslang/LICENSE.txt
+libchdr-BSD-3-Clause.txt|$PPSSPP_SOURCE_DIR/ext/libchdr/LICENSE.txt
+libdeflate-MIT.txt|$PPSSPP_SOURCE_DIR/ext/libdeflate/COPYING
+miniupnp-BSD-3-Clause.txt|$PPSSPP_SOURCE_DIR/ext/miniupnp/LICENSE
+naett-MIT.txt|$PPSSPP_SOURCE_DIR/ext/naett-lib/LICENSE
+nanosvg-Zlib.txt|$PPSSPP_SOURCE_DIR/ext/nanosvg/LICENSE.txt
+portable-file-dialogs-WTFPL.txt|$PPSSPP_SOURCE_DIR/ext/portable-file-dialogs/COPYING
+rapidjson-MIT.txt|$PPSSPP_SOURCE_DIR/ext/rapidjson/license.txt
+rcheevos-MIT.txt|$PPSSPP_SOURCE_DIR/ext/rcheevos/LICENSE
+snappy-BSD-3-Clause.txt|$PPSSPP_SOURCE_DIR/ext/snappy/COPYING
+udis86-BSD-2-Clause.txt|$PPSSPP_SOURCE_DIR/ext/udis86/LICENSE
+zstd-BSD-3-Clause.txt|$PPSSPP_SOURCE_DIR/ext/zstd/LICENSE
+EOF
+}
+
+check_license_files() {
+    local name file missing=0
+    while IFS='|' read -r name file; do
+        if [ ! -s "$file" ]; then
+            echo "missing licence notice for $name: $file" >&2
+            missing=1
+        fi
+    done < <(license_files)
+    [ "$missing" -eq 0 ]
+}
+
+install_license_files() {
+    local name file
+    mkdir -p "$OUTPUT_DIR/licenses"
+    while IFS='|' read -r name file; do
+        cp -f "$file" "$OUTPUT_DIR/licenses/$name"
+        chmod 644 "$OUTPUT_DIR/licenses/$name"
+    done < <(license_files)
+}
 
 write_launch_script() {
     local path="$OUTPUT_DIR/launch.sh"
@@ -394,6 +457,7 @@ main() {
         echo "run: make build-mlp1" >&2
         exit 1
     fi
+    check_license_files || exit 1
 
     rm -rf "$OUTPUT_DIR"
     mkdir -p "$OUTPUT_DIR/bin"
@@ -417,6 +481,7 @@ main() {
 
     write_launch_script
     write_manifest
+    install_license_files
 
     cat >"$OUTPUT_DIR/README.txt" <<EOF
 PPSSPP standalone payload for UMRK MLP1.
@@ -428,6 +493,11 @@ graphics stack with compositor-managed orientation. launch-gles.sh is a Wayland
 GLES recovery path. PPSSPP state is durable under USERDATA_PATH.
 PPSSPP_PRESET=balanced (default) or performance selects first-run defaults;
 existing user remaps are preserved.
+
+Source: https://github.com/Utility-Muffin-Research-Kitchen/PPSSPP-spruce builds
+this from the PPSSPP commit in manifest.json, with the patches in patches/mlp1.
+licenses/ has the licences of PPSSPP, the speed patches, the fonts and the
+libraries in the program. Start with THIRD-PARTY-NOTICES.txt.
 EOF
 
     find "$OUTPUT_DIR" -maxdepth 3 -type f | sort
