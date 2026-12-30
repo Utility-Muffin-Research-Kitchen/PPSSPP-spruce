@@ -5,7 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUTPUT_DIR="${OUTPUT_DIR:-$ROOT_DIR/output/mlp1/ppsspp}"
 BUILD_OUTPUT_DIR="${BUILD_OUTPUT_DIR:-$ROOT_DIR/output/mlp1/build}"
 
-PPSSPP_VERSION="${PPSSPP_VERSION:-v1.20.4}"
+. "$ROOT_DIR/mlp1-versions.env"
 MLP1_BUILD_PROFILE="${MLP1_BUILD_PROFILE:-perf}"
 if [ -f "$ROOT_DIR/../xylem-toolchain/flags/umrk-build-flags.env" ]; then
     . "$ROOT_DIR/../xylem-toolchain/flags/umrk-build-flags.env"
@@ -90,6 +90,41 @@ mkdir -p \
 CONTROLS="$STATE_ROOT/config/ppsspp/PSP/SYSTEM/controls.ini"
 if [ ! -f "$CONTROLS" ] && [ -f "$SELF_DIR/defaults/controls.ini" ]; then
     cp "$SELF_DIR/defaults/controls.ini" "$CONTROLS"
+fi
+
+# PPSSPP 2 sends L2 and R2 as the trigger axes 10-4034 and 10-4036. Earlier
+# builds sent codes nothing was mapped to, while the controls we shipped had
+# those axes on Pause and Analog speed. Take the two entries out once, or L2
+# would open the pause menu and R2 change the speed on cards that never had
+# that. Everything else in the file stays, and a trigger mapped later stays too.
+CONTROLS_STATE_DIR="$STATE_ROOT/.umrk-migrations"
+CONTROLS_DONE="$CONTROLS_STATE_DIR/controls-triggers-v1"
+if [ -f "$CONTROLS" ] && [ ! -e "$CONTROLS_DONE" ]; then
+    CONTROLS_NEW="$CONTROLS.umrk-new"
+    if awk '
+        function without(line, code,    head, n, i, part, out, bare) {
+            head = line; sub(/=.*/, "=", head)
+            sub(/^[^=]*=[ \t]*/, "", line)
+            n = split(line, part, ",")
+            out = ""
+            for (i = 1; i <= n; i++) {
+                bare = part[i]
+                gsub(/[ \t\r]/, "", bare)
+                if (bare != code) out = out (out == "" ? "" : ",") part[i]
+            }
+            return head " " out
+        }
+        # PPSSPP puts a byte order mark before the first section.
+        /^[^=]*\[[^]=]*\][ \t\r]*$/ { mapping = ($0 ~ /\[ControlMapping\]/) }
+        mapping && /^Pause[ \t]*=/ { print without($0, "10-4034"); next }
+        mapping && /^Analog speed[ \t]*=/ { print without($0, "10-4036"); next }
+        { print }' "$CONTROLS" >"$CONTROLS_NEW" 2>/dev/null &&
+       [ -s "$CONTROLS_NEW" ] && mv "$CONTROLS_NEW" "$CONTROLS"; then
+        mkdir -p "$CONTROLS_STATE_DIR" 2>/dev/null || true
+        : >"$CONTROLS_DONE" 2>/dev/null || true
+    else
+        rm -f "$CONTROLS_NEW"
+    fi
 fi
 
 PPSSPP_INI="$STATE_ROOT/config/ppsspp/PSP/SYSTEM/ppsspp.ini"
@@ -183,7 +218,7 @@ if [ -n "$LEAF_LANGUAGE" ] && [ -f "$PPSSPP_INI" ]; then
     fi
 fi
 
-# This build links SDL2_ttf but has no fontconfig, so PPSSPP has no way of its
+# This build links SDL3_ttf but has no fontconfig, so PPSSPP has no way of its
 # own to find a font covering CJK and draws those glyphs as squares -- including
 # the endonyms in its own language list. Hand it the Droid Sans Fallback the
 # release already ships for Han and kana, and Leaf's own Hangul face for Korean
@@ -209,7 +244,8 @@ export HOME="$STATE_ROOT/home"
 export XDG_CONFIG_HOME="$STATE_ROOT/config"
 export XDG_DATA_HOME="$STATE_ROOT/data"
 export XDG_CACHE_HOME="$STATE_ROOT/cache"
-export SDL_VIDEODRIVER="${PPSSPP_SDL_VIDEODRIVER:-wayland}"
+# SDL3 reads SDL_VIDEO_DRIVER; env.sh sets the SDL2 name for the other apps.
+export SDL_VIDEO_DRIVER="${PPSSPP_SDL_VIDEODRIVER:-wayland}"
 
 # A Jawaka launch already exports the full controller roster in player order
 # (wireless pads first, calibrated virtual Leaf Gamepad last) and hands the
@@ -237,7 +273,7 @@ BACKEND="${PPSSPP_BACKEND:-vulkan}"
 case "$BACKEND" in
     vulkan|vulkan-wayland)
         # Wayland client: the compositor handles screen orientation, and xylem
-        # provides the Vulkan loader, driver, Wayland WSI layer, and SDL.
+        # provides the Vulkan loader, driver and Wayland WSI layer.
         BACKEND=vulkan
         ;;
     gles)
@@ -248,11 +284,9 @@ case "$BACKEND" in
         ;;
 esac
 
-# Clear any inherited custom ICD path so the system Vulkan loader is used, and
-# keep output upright (the Wayland compositor handles screen orientation).
+# Clear any inherited custom ICD path so the system Vulkan loader is used.
 unset VK_ICD_FILENAMES
 [ -n "${LD_LIBRARY_PATH:-}" ] || unset LD_LIBRARY_PATH
-export DISPLAY_ROTATION="${PPSSPP_DISPLAY_ROTATION:-0}"
 
 # LOG-SAFE-1. The PPSSPP log lives on the same FAT card as the session log, so
 # this redirect gets the same treatment: prove the file can take a real byte,
@@ -265,7 +299,7 @@ fi
 {
     printf '%s\n' "=== UMRK PPSSPP launch ==="
     printf 'version=%s backend=%s preset=%s\n' \
-        "v1.20.4" "$BACKEND" "$PRESET"
+        "@PPSSPP_VERSION@" "$BACKEND" "$PRESET"
     printf 'state=%s\n' "$STATE_ROOT"
     printf 'input=%s\n' "${SDL_JOYSTICK_DEVICE:-direct}"
 } || true
@@ -274,6 +308,8 @@ fi
 # without mutating user settings (needed by older cards and GLES launches).
 exec "$SELF_DIR/bin/PPSSPPSDL" --fullscreen "--graphics=$BACKEND" "$ROM_PATH"
 EOF
+    sed "s/@PPSSPP_VERSION@/$PPSSPP_VERSION/" "$path" >"$path.new"
+    mv "$path.new" "$path"
     chmod 755 "$path"
 
     cat >"$OUTPUT_DIR/launch-gles.sh" <<'EOF'
@@ -304,7 +340,6 @@ log() { ( trap '' XFSZ; printf '%s\n' "$*" ) 2>/dev/null || true; }
 SELF_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 export PPSSPP_BACKEND=gles
 export PPSSPP_SDL_VIDEODRIVER="${PPSSPP_GLES_SDL_VIDEODRIVER:-wayland}"
-export PPSSPP_DISPLAY_ROTATION="${PPSSPP_GLES_DISPLAY_ROTATION:-0}"
 exec "$SELF_DIR/launch.sh" "$@"
 EOF
     chmod 755 "$OUTPUT_DIR/launch-gles.sh"
@@ -319,6 +354,8 @@ write_manifest() {
   "kind": "standalone-emulator",
   "source_repo": "hrydgard/ppsspp",
   "ppsspp_version": "$PPSSPP_VERSION",
+  "ppsspp_commit": "$PPSSPP_COMMIT",
+  "sdl": "SDL3 and SDL3_ttf, linked in",
   "toolchain": "UMRK xylem-toolchain",
   "target_soc": "$UMRK_MLP1_TARGET_SOC",
   "target_cpu": "$UMRK_MLP1_TARGET_CPU",
@@ -326,16 +363,14 @@ write_manifest() {
   "cflags": "$UMRK_MLP1_PROFILE_CFLAGS",
   "cxxflags": "$UMRK_MLP1_PROFILE_CXXFLAGS",
   "ldflags": "$UMRK_MLP1_PROFILE_LDFLAGS",
-  "patch_set": "common + mlp1/display-rotation + mlp1/command-line-backend + flip",
+  "patch_set": "mlp1",
   "graphics_backends": ["vulkan-wayland", "gles"],
   "default_graphics_backend": "vulkan-wayland",
   "vulkan_runtime": "system",
-  "rotation_modes": ["compositor", "gles"],
+  "rotation_modes": ["compositor"],
   "direct_drm_required_for": [],
   "default_sdl_video_driver": "wayland",
-  "default_display_rotation": 0,
   "fallback_sdl_video_driver": "wayland",
-  "fallback_display_rotation": 0,
   "entrypoint": "launch.sh",
   "fallback_entrypoint": "launch-gles.sh",
   "binary": "bin/PPSSPPSDL",

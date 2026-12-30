@@ -21,7 +21,7 @@ build-mlp1:
 		-e TOOLCHAIN_IMAGE_ID="$$image_id" \
 		-e WORKDIR=/src/workdir/mlp1/build \
 		-e OUTPUT_DIR=/src/output/mlp1/build \
-		-e PPSSPP_VERSION \
+		-e PPSSPP_UNITTEST \
 		-e BUILD_JOBS \
 		-e FORCE_CONFIGURE \
 		-e MLP1_BUILD_PROFILE="$(MLP1_BUILD_PROFILE)" \

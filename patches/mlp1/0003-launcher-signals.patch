@@ -1,0 +1,96 @@
+diff --git a/SDL/SDLJoystick.cpp b/SDL/SDLJoystick.cpp
+index 1dee449..8813ee5 100644
+--- a/SDL/SDLJoystick.cpp
++++ b/SDL/SDLJoystick.cpp
+@@ -143,7 +143,7 @@ InputKeyCode SDLJoystick::getKeycodeForButton(SDL_GamepadButton button) {
+ 	case SDL_GAMEPAD_BUTTON_BACK:
+ 		return NKCODE_BUTTON_9; // select button
+ 	case SDL_GAMEPAD_BUTTON_GUIDE:
+-		return NKCODE_BACK; // pause menu
++		return NKCODE_UNKNOWN; // Leaf handles the Menu button, and opens the pause menu with SIGUSR2.
+ 	case SDL_GAMEPAD_BUTTON_LEFT_STICK:
+ 		return NKCODE_BUTTON_THUMBL;
+ 	case SDL_GAMEPAD_BUTTON_RIGHT_STICK:
+diff --git a/SDL/SDLMain.cpp b/SDL/SDLMain.cpp
+index 4d158ca..16802f5 100644
+--- a/SDL/SDLMain.cpp
++++ b/SDL/SDLMain.cpp
+@@ -71,6 +71,8 @@ SDLJoystick *joystick = NULL;
+ #include "Common/StringUtils.h"
+ #include "Core/HW/Camera.h"
+ #include "Core/System.h"
++#include "Core/SaveState.h"
++#include "Core/ELF/ParamSFO.h"
+ #include "Core/Core.h"
+ #include "Core/Config.h"
+ #include "Core/ConfigValues.h"
+@@ -108,6 +110,45 @@ static double g_lastCursorMoveTime = 0.0;
+ static bool g_QuitRequested = false;
+ static bool g_RestartRequested = false;
+ 
++// Requests from the launcher, by signal: SIGUSR1 saves to the current slot and quits, SIGUSR2 opens the pause menu.
++static volatile sig_atomic_t g_saveAndQuitSignal = 0;
++static volatile sig_atomic_t g_pauseMenuSignal = 0;
++
++static void LauncherSignalHandler(int sig) {
++	if (sig == SIGUSR1) {
++		g_saveAndQuitSignal = 1;
++	} else if (sig == SIGUSR2) {
++		g_pauseMenuSignal = 1;
++	}
++}
++
++static void InstallLauncherSignalHandlers() {
++	struct sigaction sa{};
++	sa.sa_handler = LauncherSignalHandler;
++	sa.sa_flags = SA_RESTART;
++	sigemptyset(&sa.sa_mask);
++	sigaction(SIGUSR1, &sa, nullptr);
++	sigaction(SIGUSR2, &sa, nullptr);
++}
++
++// Called from the main loops.
++static void HandleLauncherSignals() {
++	if (g_saveAndQuitSignal) {
++		g_saveAndQuitSignal = 0;
++		const GlobalUIState state = GetUIState();
++		if (PSP_IsInited() && (state == UISTATE_INGAME || state == UISTATE_PAUSEMENU)) {
++			SaveState::SaveSlot(SaveState::GetGamePrefix(g_paramSFO), g_Config.iCurrentStateSlot,
++				[](SaveState::Status, std::string_view, std::string_view) { g_QuitRequested = true; });
++		} else {
++			g_QuitRequested = true;
++		}
++	}
++	if (g_pauseMenuSignal) {
++		g_pauseMenuSignal = 0;
++		System_PostUIMessage(UIMessage::REQUEST_GAME_PAUSE);
++	}
++}
++
+ static int g_DesktopWidth = 0;
+ static int g_DesktopHeight = 0;
+ // Set when starting in fullscreen: the size to give the window for when it leaves fullscreen.
+@@ -2107,6 +2148,7 @@ int main(int argc, char *argv[]) {
+ 	if (signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
+ 		perror("Unable to ignore SIGPIPE");
+ 	}
++	InstallLauncherSignalHandlers();
+ #endif // HAVE_LIBNX
+ 
+ 	PROFILE_INIT();
+@@ -2615,6 +2657,7 @@ int main(int argc, char *argv[]) {
+ 				} while (SDL_PollEvent(&event));
+ 			}
+ 
++			HandleLauncherSignals();
+ 			if (g_QuitRequested || g_RestartRequested)
+ 				break;
+ 
+@@ -2649,6 +2692,7 @@ int main(int argc, char *argv[]) {
+ 					ProcessSDLEvent(window, event, &inputTracker);
+ 				}
+ 			}
++			HandleLauncherSignals();
+ 			if (g_QuitRequested || g_RestartRequested)
+ 				break;
+ 

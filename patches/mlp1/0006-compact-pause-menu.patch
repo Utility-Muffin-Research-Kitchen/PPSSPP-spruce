@@ -1,0 +1,22 @@
+diff --git a/UI/PauseScreen.cpp b/UI/PauseScreen.cpp
+index c1c9b33..d794938 100644
+--- a/UI/PauseScreen.cpp
++++ b/UI/PauseScreen.cpp
+@@ -287,7 +287,7 @@ SaveSlotView::SaveSlotView(std::string_view saveStatePrefix, int slot, UI::Layou
+ 		OnSelected.Trigger(e);
+ 	});
+ 
+-	AsyncImageFileView *fv = Add(new AsyncImageFileView(screenshotFilename_, IS_DEFAULT, new UI::LayoutParams(82 * 2, 47 * 2)));
++	AsyncImageFileView *fv = Add(new AsyncImageFileView(screenshotFilename_, IS_DEFAULT, new UI::LayoutParams(80, 46)));
+ 
+ 	auto pa = GetI18NCategory(I18NCat::PAUSE);
+ 	auto sy = GetI18NCategory(I18NCat::SYSTEM);
+@@ -737,7 +737,7 @@ void GamePauseScreen::CreateViews() {
+ 		middleColumn = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(ITEM_HEIGHT, FILL_PARENT, Margins(0, 10, 0, 15)));
+ 		root_->Add(middleColumn);
+ 
+-		ViewGroup *buttonColumnScroll = new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(320, FILL_PARENT, actionMenuMargins));
++		ViewGroup *buttonColumnScroll = new ScrollView(ORIENT_VERTICAL, new LinearLayoutParams(260, FILL_PARENT, actionMenuMargins));
+ 		buttonColumn = new LinearLayout(ORIENT_VERTICAL, new LinearLayoutParams(WRAP_CONTENT, WRAP_CONTENT));
+ 		buttonColumnScroll->Add(buttonColumn);
+ 		root_->Add(buttonColumnScroll);

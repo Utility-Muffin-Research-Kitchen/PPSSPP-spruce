@@ -119,12 +119,12 @@ class Mlp1PackageTests(unittest.TestCase):
         self.assertEqual(manifest["graphics_backends"], ["vulkan-wayland", "gles"])
         self.assertEqual(manifest["default_graphics_backend"], "vulkan-wayland")
         self.assertEqual(manifest["vulkan_runtime"], "system")
-        self.assertEqual(manifest["rotation_modes"], ["compositor", "gles"])
+        self.assertEqual(manifest["ppsspp_version"], "v2.0.2")
+        self.assertRegex(manifest["ppsspp_commit"], r"^[0-9a-f]{40}$")
+        self.assertEqual(manifest["rotation_modes"], ["compositor"])
         self.assertEqual(manifest["direct_drm_required_for"], [])
         self.assertEqual(manifest["default_sdl_video_driver"], "wayland")
-        self.assertEqual(manifest["default_display_rotation"], 0)
         self.assertEqual(manifest["fallback_sdl_video_driver"], "wayland")
-        self.assertEqual(manifest["fallback_display_rotation"], 0)
 
         self.assertFalse((self.pkg_dir / "lib").exists())
 
@@ -132,9 +132,19 @@ class Mlp1PackageTests(unittest.TestCase):
         self.assertIn("Square = 1-29,10-188,11-188,12-188,13-188", controls)
         self.assertIn("Triangle = 1-47,10-191,11-191,12-191,13-191", controls)
         self.assertIn("An.Up = 1-37,10-4003,11-4003,12-4003,13-4003", controls)
+        # L2 and R2, which PPSSPP 2 sends as trigger axes, start out unmapped.
+        self.assertNotIn("10-4034", controls)
+        self.assertNotIn("10-4036", controls)
+
+        for preset in ("balanced", "performance"):
+            ini = (self.pkg_dir / f"defaults/ppsspp-{preset}.ini").read_text(encoding="utf-8")
+            self.assertIn("SASMixingThread = True", ini)
+            self.assertIn("GraphicsBackend = 3 (VULKAN)", ini)
 
         for name in ("launch.sh", "launch-gles.sh"):
             text = (self.pkg_dir / name).read_text(encoding="utf-8")
+            self.assertNotIn("@PPSSPP_VERSION@", text)
+            self.assertNotIn("DISPLAY_ROTATION", text)
             for forbidden in (
                 "kmsdrm",
                 "JAWAKA_DIRECT_DRM",
@@ -165,8 +175,7 @@ class Mlp1PackageTests(unittest.TestCase):
         assert data is not None
         self.assertEqual(data["argv"], ["--fullscreen", "--graphics=vulkan", str(self.rom)])
         env = data["env"]
-        self.assertEqual(env["SDL_VIDEODRIVER"], "wayland")
-        self.assertEqual(env["DISPLAY_ROTATION"], "0")
+        self.assertEqual(env["SDL_VIDEO_DRIVER"], "wayland")
         self.assertNotIn("VK_ICD_FILENAMES", env)
         self.assertEqual(env["SDL_JOYSTICK_DEVICE"], "/dev/input/virtual-leaf")
         self.assertIn(f"{LEAF_GAMEPAD_GUID},Leaf Gamepad,", env["SDL_GAMECONTROLLERCONFIG"])
@@ -223,8 +232,7 @@ class Mlp1PackageTests(unittest.TestCase):
         self.assertEqual(res_gles.returncode, 0, res_gles.stderr)
         assert data_gles is not None
         self.assertEqual(data_gles["argv"], ["--fullscreen", "--graphics=gles", str(self.rom)])
-        self.assertEqual(data_gles["env"]["SDL_VIDEODRIVER"], "wayland")
-        self.assertEqual(data_gles["env"]["DISPLAY_ROTATION"], "0")
+        self.assertEqual(data_gles["env"]["SDL_VIDEO_DRIVER"], "wayland")
         self.assertEqual(ini_path.read_text(encoding="utf-8"), original)
 
     def test_existing_beta_language_marker_and_user_ownership(self) -> None:
@@ -264,19 +272,69 @@ class Mlp1PackageTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(controls.read_text(encoding="utf-8"), custom)
 
-    def test_stale_icd_and_rotation_env_cleared(self) -> None:
+    def test_old_trigger_mappings_removed_once(self) -> None:
+        userdata = self.root / "trigger-controls"
+        sys_dir = userdata / "ppsspp/config/ppsspp/PSP/SYSTEM"
+        sys_dir.mkdir(parents=True)
+        controls = sys_dir / "controls.ini"
+        # PPSSPP saves the file with a byte order mark.
+        controls.write_text(
+            "\ufeff[ControlMapping]\n"
+            "Cross = 10-190\n"
+            "Pause = 1-111,10-109,10-104,10-4034\n"
+            "Fast-forward = 1-61,10-4034\n"
+            "Analog speed = 10-4036\n",
+            encoding="utf-8",
+        )
+        res, _ = self.run_launch(userdata)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(
+            controls.read_text(encoding="utf-8"),
+            "\ufeff[ControlMapping]\n"
+            "Cross = 10-190\n"
+            "Pause = 1-111,10-109,10-104\n"
+            "Fast-forward = 1-61,10-4034\n"
+            "Analog speed = \n",
+        )
+        self.assertFalse(controls.with_name("controls.ini.umrk-new").exists())
+
+        # Mapped again by the user: ours no longer.
+        again = "[ControlMapping]\nPause = 10-4034\nAnalog speed = 10-4036\n"
+        controls.write_text(again, encoding="utf-8")
+        res, _ = self.run_launch(userdata)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(controls.read_text(encoding="utf-8"), again)
+
+    def test_trigger_cleanup_leaves_other_codes_and_sections(self) -> None:
+        # 10-4008 is how earlier builds saved L2. PPSSPP 2 turns it into 10-4034
+        # itself, so a trigger the user mapped keeps working.
+        userdata = self.root / "trigger-other"
+        sys_dir = userdata / "ppsspp/config/ppsspp/PSP/SYSTEM"
+        sys_dir.mkdir(parents=True)
+        controls = sys_dir / "controls.ini"
+        custom = (
+            "[ControlMapping]\r\n"
+            "Pause = 10-40341,11-4034,10-109:10-4034,10-4008\r\n"
+            "Analog speed = 10-4034\r\n"
+            "[Other]\r\n"
+            "Pause = 10-4034\r\n"
+        )
+        controls.write_bytes(custom.encode())
+        res, _ = self.run_launch(userdata)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(controls.read_bytes(), custom.encode())
+
+    def test_stale_icd_env_cleared(self) -> None:
         userdata = self.root / "beta-env"
         res, data = self.run_launch(
             userdata,
             extra_env={
                 "VK_ICD_FILENAMES": "/old/rk_vk_g29.json",
-                "DISPLAY_ROTATION": "270",
             },
         )
         self.assertEqual(res.returncode, 0, res.stderr)
         assert data is not None
         self.assertNotIn("VK_ICD_FILENAMES", data["env"])
-        self.assertEqual(data["env"]["DISPLAY_ROTATION"], "0")
 
     def test_jawaka_language_fallback_and_umrk_precedence(self) -> None:
         userdata = self.root / "beta-jawaka-lang"

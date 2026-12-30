@@ -19,7 +19,7 @@ All builds are triggered via **GitHub Actions > workflow_dispatch**. Binaries ar
 
 ## Patches
 
-Patches in `patches/common/` are applied to all builds. Device-specific patches go in `patches/<device>/`.
+Patches in `patches/common/` are applied to all SpruceOS builds. Device-specific patches go in `patches/<device>/`. The MLP1 build for Leaf has its own complete set in [`patches/mlp1/`](patches/mlp1/README.md).
 
 ### Common patches
 
@@ -39,4 +39,8 @@ The PVR and TSPS builds require proprietary vendor SDKs stored in the [`sdk-tool
 
 ## PPSSPP version
 
-All builds currently target **v1.20.3**. To change, pass `ppsspp_version` when triggering the workflow (e.g., `v1.21.0`).
+The SpruceOS builds currently target **v1.20.3**. To change, pass `ppsspp_version` when triggering the workflow (e.g., `v1.21.0`).
+
+## Leaf on the MLP1
+
+`make package-mlp1` builds PPSSPP **v2.0.2** with the UMRK xylem toolchain and packages it for [Leaf](https://github.com/Utility-Muffin-Research-Kitchen/Leaf) in `output/mlp1/ppsspp`. `make test-mlp1` tests the package's launch scripts on the host. The versions of PPSSPP, SDL3 and SDL3_ttf are pinned by commit in `mlp1-versions.env`. SDL3 is linked into the program, because xylem only has SDL 2.

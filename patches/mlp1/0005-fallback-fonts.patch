@@ -1,0 +1,24 @@
+diff --git a/Common/Render/Text/draw_text_sdl.cpp b/Common/Render/Text/draw_text_sdl.cpp
+index 5e95e6d..dca2612 100644
+--- a/Common/Render/Text/draw_text_sdl.cpp
++++ b/Common/Render/Text/draw_text_sdl.cpp
+@@ -363,6 +363,19 @@ void TextDrawerSDL::PrepareFallbackFonts(std::string_view locale) {
+ 	}
+ #endif
+ 
++	// This build has no fontconfig, so without help every glyph that the UI font lacks, like Chinese, Japanese
++	// and Korean, is a square. The launcher names fonts that have them, most preferred first.
++	if (const char *fontEnv = getenv("PPSSPP_FALLBACK_FONTS")) {
++		std::vector<std::string_view> fonts;
++		SplitString(fontEnv, ':', fonts);
++		for (std::string_view font : fonts) {
++			if (!font.empty() && File::Exists(Path(font))) {
++				addFallbackUnique(std::make_pair(std::string(font), 0), false);
++				INFO_LOG(Log::G3D, "Fallback font: %.*s", (int)font.size(), font.data());
++			}
++		}
++	}
++
+ 	// Direct filesystem fallback paths for Linux, FreeBSD, OpenBSD, NetBSD
+ 	const char *standardFontPaths[] = {
+ 		// Linux
