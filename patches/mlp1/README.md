@@ -13,7 +13,7 @@
 
 ## Where the speed patches come from
 
-`0001` and `0002` are from [lcdyk0517/3326_cores_builds](https://github.com/lcdyk0517/3326_cores_builds) at `ae26d538529b1e0d765ba1c01dd7dd8f44532b71`, files `patch/ppsspp.patch` and `patch/ppsspp-ffmpeg-neon.patch`, mostly the work of jokubasver. That repository releases its patches under the MIT License (`LICENSE.3326_cores_builds`). What they change stays under the license of PPSSPP (GPL 2.0 or later), and FFmpeg's files under FFmpeg's (LGPL 2.1 or later).
+`0001` and `0002` are from [lcdyk0517/3326_cores_builds](https://github.com/lcdyk0517/3326_cores_builds) at `ae26d538529b1e0d765ba1c01dd7dd8f44532b71`, files `patch/ppsspp.patch` and `patch/ppsspp-ffmpeg-neon.patch`, mostly the work of jokubasver. That repository releases its patches under the MIT License (`LICENSE.3326_cores_builds`). The package carries that notice as `licenses/3326_cores_builds-MIT.txt`. What they change stays under the license of PPSSPP (GPL 2.0 or later), and FFmpeg's files under FFmpeg's (LGPL 2.1 or later).
 
 What `0001` brings:
 
@@ -39,3 +39,5 @@ Also left out: a change to `MediaEngine` that always has FFmpeg probe a video's 
 ## Moving to a newer PPSSPP
 
 Change the commits in `mlp1-versions.env`, get the matching `patch/ppsspp.patch`, and leave out the same parts. Then test God of War or another game that needs the speed, the Menu button, quitting to Leaf, and Leaf in Chinese.
+
+Also look in `ext/` for libraries that are new, gone or updated, and in `assets/` for new fonts. `license_files` in `package-mlp1.sh` lists the licence files that go in the package. Packaging fails when one of them is missing, but it can't notice a new library, so add that library's file to the list. When a library has its notice only in its source code, copy the notice into `licenses/mlp1/THIRD-PARTY-NOTICES.txt`.
